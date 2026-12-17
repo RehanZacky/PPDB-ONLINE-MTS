@@ -1,36 +1,11 @@
 {
     "SITE": {
-        "yayasan": "Yayasan Roudlotul Qur'an Az Zuhri",
-        "lembaga": "Pon.Pes & MTs Tahfidh Roudlotul Qur'an",
         "singkat": "MTs Tahfidh Roudlotul Qur'an",
         "tahun_ajaran": "2027\/2028",
-        "logo": "assets\/img\/logo.png",
-        "url_profil": "https:\/\/mtstahfidhroudlotulquran.sch.id",
-        "wa": "6281230294589",
-        "wa_tampil": "081230294589",
-        "wa_nama": "Ustaz Fauzi",
-        "wa2": "629676947754",
-        "wa2_tampil": "629676947754",
-        "wa2_nama": "rakha",
         "email": "spmb@mtstahfidhroudlotulquran.sch.id",
         "alamat": "Ngampelsari, Kec. Candi, Kabupaten Sidoarjo, Jawa Timur 61271",
         "maps": "https:\/\/www.google.com\/maps\/search\/?api=1&query=PP.+ROUDLOTUL+QUR%27AN+-+2+NGAMPELSARI",
         "jam_layanan": "Senin – Sabtu, 08.00 – 15.00 WIB",
-        "rekening_bank": "Bank Syariah Indonesia",
-        "rekening_nomor": "1234567890",
-        "rekening_nama": "Yayasan Roudlotul Qur'an Az Zuhri",
-        "rekening_options": [
-            {
-                "bank": "Bank Syariah Indonesia",
-                "nomor": "1234567890",
-                "nama": "Yayasan Roudlotul Qur'an Az Zuhri"
-            },
-            {
-                "bank": "bank negara indonesia",
-                "nomor": "912345987121",
-                "nama": "rakha"
-            }
-        ],
         "whatsapp_options": [
             {
                 "nomor": "6281230294589",
@@ -43,6 +18,31 @@
                 "nama": "rakha"
             }
         ],
+        "rekening_options": [
+            {
+                "bank": "Bank Syariah Indonesia",
+                "nomor": "1234567890",
+                "nama": "Yayasan Roudlotul Qur'an Az Zuhri"
+            },
+            {
+                "bank": "bank negara indonesia",
+                "nomor": "912345987121",
+                "nama": "rakha"
+            }
+        ],
+        "yayasan": "Yayasan Roudlotul Qur'an Az Zuhri",
+        "lembaga": "Pon.Pes & MTs Tahfidh Roudlotul Qur'an",
+        "logo": "assets\/img\/logo.png",
+        "url_profil": "https:\/\/mtstahfidhroudlotulquran.sch.id",
+        "wa": "6281230294589",
+        "wa_tampil": "081230294589",
+        "wa_nama": "Ustaz Fauzi",
+        "wa2": "629676947754",
+        "wa2_tampil": "629676947754",
+        "wa2_nama": "rakha",
+        "rekening_bank": "Bank Syariah Indonesia",
+        "rekening_nomor": "1234567890",
+        "rekening_nama": "Yayasan Roudlotul Qur'an Az Zuhri",
         "link_formulir": "pendaftaran.php",
         "kuota": 40,
         "rombel": 2,
@@ -68,7 +68,7 @@
             "nama": "Gelombang 3",
             "mulai": "2027-03-01",
             "selesai": "2027-05-31",
-            "potongan": 1000000000,
+            "potongan": 200000,
             "catatan": "Hanya dibuka bila kuota masih tersisa."
         }
     ],
@@ -76,6 +76,8 @@
         "mukim": {
             "label": "Santri Mukim",
             "ket": "Tinggal di asrama pesantren",
+            "total_manual": 0,
+            "total_bulanan_manual": 0,
             "awal": [
                 [
                     "Biaya pendaftaran",
@@ -139,6 +141,8 @@
         "nonmukim": {
             "label": "Santri Non-Mukim",
             "ket": "Pulang-pergi dari rumah",
+            "total_manual": 0,
+            "total_bulanan_manual": 0,
             "awal": [
                 [
                     "Biaya pendaftaran",
