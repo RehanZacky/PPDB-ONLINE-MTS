@@ -54,22 +54,29 @@
             "nama": "Gelombang 1",
             "mulai": "2026-09-01",
             "selesai": "2026-11-30",
-            "potongan": 1000000,
+            "potongan": 10000,
             "catatan": "Potongan terbesar dan pilihan kamar asrama paling leluasa."
         },
         {
             "nama": "Gelombang 2",
             "mulai": "2026-12-01",
             "selesai": "2027-02-28",
-            "potongan": 500000,
+            "potongan": 50000,
             "catatan": "Kuota santri mukim biasanya mulai menipis di gelombang ini."
         },
         {
             "nama": "Gelombang 3",
             "mulai": "2027-03-01",
             "selesai": "2027-05-31",
-            "potongan": 200000,
+            "potongan": 20000,
             "catatan": "Hanya dibuka bila kuota masih tersisa."
+        },
+        {
+            "nama": "Gelombang yyyy",
+            "mulai": "2026-12-16",
+            "selesai": "2026-12-16",
+            "potongan": 1000,
+            "catatan": "hanya"
         }
     ],
     "BIAYA": {
