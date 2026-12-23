@@ -5,7 +5,7 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
     session_start();
 }
 
-$storageRoot = __DIR__ . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'pendaftaran';
+$storageRoot = __DIR__ . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'pendaftaran';
 $settingsRoot = __DIR__ . DIRECTORY_SEPARATOR . 'data';
 $settingsFile = $settingsRoot . DIRECTORY_SEPARATOR . 'settings.json';
 
@@ -714,7 +714,7 @@ $username = (string) ($_SESSION['nama_lengkap'] ?? $_SESSION['username'] ?? 'Adm
     <section class="panel">
       <div class="panel-head"><h2>Data pendaftaran</h2><span class="meta">Terbaru ditampilkan lebih dulu</span></div>
       <form class="filter" method="get"><input type="search" name="q" value="<?= spmb_admin_e($query) ?>" placeholder="Cari nomor pendaftaran..."><button class="button" type="submit">Cari</button><?php if ($query !== ''): ?><a class="button light" href="spmb_admin.php">Reset</a><?php endif; ?></form>
-      <?php if (!$registrations): ?><div class="empty">Belum ada data pendaftaran yang cocok. Dokumen harus berada di folder privat <code>admin/data/pendaftaran/ID-PENDAFTAR/</code>.</div><?php else: ?>
+      <?php if (!$registrations): ?><div class="empty">Belum ada data pendaftaran yang cocok. Dokumen pendaftar disimpan di <code>uploads/pendaftaran/ID-PENDAFTAR/</code>.</div><?php else: ?>
       <div class="table-wrap"><table class="table"><thead><tr><th>Nomor pendaftaran</th><th>Dokumen</th><th>Waktu masuk</th><th>Aksi</th></tr></thead><tbody>
       <?php foreach ($registrations as $item): ?><tr><td><div class="id"><?= spmb_admin_e($item['id']) ?></div><div class="meta"><?= count($item['files']) ?> file</div></td><td><div class="files"><?php foreach ($item['files'] as $file): ?><a class="file" href="?registration=<?= rawurlencode($item['id']) ?>&download=<?= rawurlencode($file['name']) ?>" target="_blank" rel="noopener"><?= spmb_admin_e($file['name']) ?> · <?= spmb_file_size($file['size']) ?></a><?php endforeach; ?></div></td><td class="meta"><?= spmb_admin_e(date('d M Y, H:i', $item['time'])) ?></td><td><form method="post" onsubmit="return confirm('Hapus semua data <?= spmb_admin_e($item['id']) ?>?')"><input type="hidden" name="delete" value="1"><input type="hidden" name="csrf_token" value="<?= spmb_admin_e($csrfToken) ?>"><input type="hidden" name="registration" value="<?= spmb_admin_e($item['id']) ?>"><button class="delete" type="submit">Hapus</button></form></td></tr><?php endforeach; ?>
       </tbody></table></div>

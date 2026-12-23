@@ -137,14 +137,14 @@ $BEASISWA = [
    -------------------------------------------------------------------------- */
 $ALUR = [
     [
-        'judul' => 'Isi formulir pendaftaran',
-        'isi'   => 'Bisa lewat formulir online di halaman ini atau datang langsung ke kantor panitia. Siapkan nama lengkap calon santri, NISN, dan nomor WhatsApp wali yang aktif.',
-        'meta'  => 'Sekitar 10 menit',
+        'judul' => 'Bayar biaya formulir',
+        'isi'   => rp((int) ($BIAYA['mukim']['awal'][0][1] ?? 0)) . ', ditransfer ke rekening panitia atau dibayar tunai di kantor. Unggah bukti transfer atau kuitansi sebelum mengisi biodata.',
+        'meta'  => 'Bukti pembayaran diunggah sebelum mengisi formulir',
     ],
     [
-        'judul' => 'Bayar biaya pendaftaran',
-        'isi'   => rp((int) ($BIAYA['mukim']['awal'][0][1] ?? 0)) . ', ditransfer ke rekening panitia atau dibayar tunai di kantor. Kirim bukti pembayaran ke WhatsApp panitia untuk menerima nomor pendaftaran.',
-        'meta'  => 'Nomor pendaftaran terbit di hari yang sama',
+        'judul' => 'Isi formulir pendaftaran',
+        'isi'   => 'Setelah bukti pembayaran diunggah, lanjutkan mengisi biodata calon santri secara online. Siapkan nama lengkap calon santri, NISN, dan nomor WhatsApp wali yang aktif.',
+        'meta'  => 'Sekitar 10 menit',
     ],
     [
         'judul' => 'Serahkan berkas',

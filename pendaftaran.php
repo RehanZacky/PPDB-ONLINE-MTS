@@ -1,6 +1,68 @@
 <?php
 require __DIR__ . '/config.php';
 
+if (session_status() !== PHP_SESSION_ACTIVE) {
+  session_start();
+}
+
+$paymentStorageDirectory = __DIR__ . '/data/pendaftaran/pembayaran';
+$paymentProofName = $_SESSION['spmb_payment_proof'] ?? '';
+$paymentProofPath = is_string($paymentProofName) && preg_match('/^[a-f0-9]{32}\.(jpg|png|pdf)$/', $paymentProofName)
+  ? $paymentStorageDirectory . '/' . $paymentProofName
+  : '';
+$paymentProofReady = $paymentProofPath !== '' && is_file($paymentProofPath);
+$paymentError = '';
+
+if (!$paymentProofReady) {
+  unset($_SESSION['spmb_payment_proof']);
+}
+
+$registrationFee = 0;
+foreach (($BIAYA['mukim']['awal'] ?? []) as $registrationCost) {
+  if (is_array($registrationCost) && stripos((string) ($registrationCost[0] ?? ''), 'pendaftaran') !== false) {
+    $registrationFee = max(0, (int) ($registrationCost[1] ?? 0));
+    break;
+  }
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_payment_proof'])) {
+  $upload = $_FILES['bukti_pembayaran_awal'] ?? null;
+  $temporaryUploadPath = is_array($upload) && is_string($upload['tmp_name'] ?? null) ? $upload['tmp_name'] : '';
+  if (!is_array($upload) || (int) ($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file($temporaryUploadPath)) {
+    $paymentError = 'Bukti pembayaran wajib diunggah. Silakan pilih file yang valid.';
+  } elseif ((int) ($upload['size'] ?? 0) < 1 || (int) $upload['size'] > 5 * 1024 * 1024) {
+    $paymentError = 'Ukuran bukti pembayaran harus lebih dari 0 dan maksimal 5 MB.';
+  } else {
+    $fileInfo = new finfo(FILEINFO_MIME_TYPE);
+    $mimeType = $fileInfo->file($temporaryUploadPath);
+    $allowedTypes = [
+      'image/jpeg' => 'jpg',
+      'image/png' => 'png',
+      'application/pdf' => 'pdf',
+    ];
+    if (!isset($allowedTypes[$mimeType])) {
+      $paymentError = 'Format bukti pembayaran harus JPG, PNG, atau PDF.';
+    } else {
+      if (!is_dir($paymentStorageDirectory) && !mkdir($paymentStorageDirectory, 0755, true)) {
+        http_response_code(500);
+        exit('Folder penyimpanan bukti pembayaran tidak dapat dibuat.');
+      }
+      $newPaymentProofName = bin2hex(random_bytes(16)) . '.' . $allowedTypes[$mimeType];
+      $newPaymentProofPath = $paymentStorageDirectory . '/' . $newPaymentProofName;
+      if (!move_uploaded_file((string) $upload['tmp_name'], $newPaymentProofPath)) {
+        http_response_code(500);
+        exit('Bukti pembayaran tidak dapat disimpan. Silakan coba kembali.');
+      }
+      if ($paymentProofReady) {
+        unlink($paymentProofPath);
+      }
+      $_SESSION['spmb_payment_proof'] = $newPaymentProofName;
+      header('Location: pendaftaran.php');
+      exit;
+    }
+  }
+}
+
 function pdf_text(string $text): string
 {
   $text = iconv('UTF-8', 'Windows-1252//TRANSLIT//IGNORE', $text) ?: $text;
@@ -299,25 +361,198 @@ function create_registration_pdf(string $path, string $registrationNumber, array
   file_put_contents($path, $pdf, LOCK_EX);
 }
 
+function registration_upload_path(string $registrationNumber, string $fileName): ?string
+{
+  if (!preg_match('/^MTS-[0-9]{8}-[A-F0-9]{6}$/', $registrationNumber)
+    || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$/', $fileName)) {
+    return null;
+  }
+
+  $directory = __DIR__ . '/uploads/pendaftaran/' . $registrationNumber;
+  $realDirectory = realpath($directory);
+  if ($realDirectory === false || is_link($directory)) {
+    return null;
+  }
+  $requestedPath = $realDirectory . DIRECTORY_SEPARATOR . $fileName;
+  $realPath = realpath($requestedPath);
+  if ($realPath === false || is_link($requestedPath) || !is_file($realPath)
+    || strpos($realPath, $realDirectory . DIRECTORY_SEPARATOR) !== 0) {
+    return null;
+  }
+
+  return $realPath;
+}
+
 if (isset($_GET['download'])) {
-  $downloadNumber = strtoupper((string) $_GET['download']);
-  if (!preg_match('/^MTS-[0-9]{8}-[A-F0-9]{6}$/', $downloadNumber)) {
+  $downloadNumber = is_string($_GET['download']) ? strtoupper($_GET['download']) : '';
+  $downloadFile = isset($_GET['file']) && is_string($_GET['file'])
+    ? $_GET['file']
+    : $downloadNumber . '.pdf';
+  $downloadPath = registration_upload_path($downloadNumber, $downloadFile);
+  if ($downloadPath === null) {
     http_response_code(404);
     exit('Berkas tidak ditemukan.');
   }
-  $downloadPath = __DIR__ . '/uploads/pendaftaran/' . $downloadNumber . '/' . $downloadNumber . '.pdf';
-  if (!is_file($downloadPath)) {
-    http_response_code(404);
-    exit('Berkas tidak ditemukan.');
-  }
-  header('Content-Type: application/pdf');
-  header('Content-Disposition: attachment; filename="' . $downloadNumber . '.pdf"');
+  $mimeType = function_exists('mime_content_type') ? (mime_content_type($downloadPath) ?: 'application/octet-stream') : 'application/octet-stream';
+  header('Content-Type: ' . $mimeType);
+  header('X-Content-Type-Options: nosniff');
+  header("Content-Disposition: attachment; filename=\"document\"; filename*=UTF-8''" . rawurlencode($downloadFile));
   header('Content-Length: ' . filesize($downloadPath));
   readfile($downloadPath);
   exit;
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['submit_payment_proof'])) {
+  if (!$paymentProofReady) {
+    http_response_code(403);
+    exit('Unggah bukti pembayaran formulir sebelum mengisi biodata.');
+  }
+
+  $requiredFields = [
+    'program_pondok' => 'Program pondok',
+    'nama_siswa' => 'Nama siswa',
+    'nisn' => 'NISN',
+    'nik_siswa' => 'NIK anak',
+    'jenis_kelamin' => 'Jenis kelamin',
+    'tempat_tanggal_lahir' => 'Tempat dan tanggal lahir',
+    'agama' => 'Agama',
+    'pendidikan_siswa' => 'Pendidikan terakhir',
+    'anak_ke' => 'Anak ke',
+    'jumlah_saudara' => 'Jumlah saudara',
+    'status_keluarga_siswa' => 'Status dalam keluarga',
+    'kategori_santri' => 'Status tempat tinggal siswa',
+    'provinsi_siswa' => 'Provinsi siswa',
+    'kabupaten_siswa' => 'Kabupaten/kota siswa',
+    'kecamatan_siswa' => 'Kecamatan siswa',
+    'kelurahan_siswa' => 'Kelurahan/desa siswa',
+    'jalan_siswa' => 'Alamat siswa',
+    'rt_siswa' => 'RT siswa',
+    'rw_siswa' => 'RW siswa',
+    'transportasi' => 'Transportasi ke sekolah',
+    'telepon_siswa' => 'Telepon siswa',
+    'nama_sekolah' => 'Nama sekolah',
+    'alamat_sekolah' => 'Alamat sekolah',
+    'npsn_sekolah' => 'NPSN sekolah',
+    'nsm_sekolah' => 'NSM sekolah',
+    'tahun_ijazah' => 'Tahun ijazah',
+    'nomor_ijazah' => 'Nomor ijazah',
+    'kelas_diterima' => 'Kelas diterima',
+    'tanggal_diterima' => 'Tanggal diterima',
+    'pembiaya_sekolah' => 'Yang membiayai sekolah',
+    'pencapaian_mengaji' => 'Pencapaian mengaji',
+    'status_keluarga' => 'Status keluarga',
+    'nama_ayah' => 'Nama ayah',
+    'nik_ayah' => 'NIK ayah',
+    'lahir_ayah' => 'Tempat dan tanggal lahir ayah',
+    'pendidikan_ayah' => 'Pendidikan ayah',
+    'pekerjaan_ayah' => 'Pekerjaan ayah',
+    'nama_ibu' => 'Nama ibu',
+    'nik_ibu' => 'NIK ibu',
+    'lahir_ibu' => 'Tempat dan tanggal lahir ibu',
+    'pendidikan_ibu' => 'Pendidikan ibu',
+    'pekerjaan_ibu' => 'Pekerjaan ibu',
+    'status_tempat_tinggal_orang_tua' => 'Status tempat tinggal orang tua',
+    'provinsi_orang_tua' => 'Provinsi orang tua',
+    'kabupaten_orang_tua' => 'Kabupaten/kota orang tua',
+    'kecamatan_orang_tua' => 'Kecamatan orang tua',
+    'kelurahan_orang_tua' => 'Kelurahan/desa orang tua',
+    'jalan_orang_tua' => 'Alamat orang tua',
+    'rt_orang_tua' => 'RT orang tua',
+    'rw_orang_tua' => 'RW orang tua',
+    'telepon_orang_tua' => 'Telepon orang tua',
+  ];
+  $missingFields = [];
+  foreach ($requiredFields as $field => $label) {
+    $value = $_POST[$field] ?? null;
+    if (!is_scalar($value) || trim((string) $value) === '') {
+      $missingFields[] = $label;
+    }
+  }
+
+  $conditionalFields = [
+    'agama' => 'agama_lainnya',
+    'pendidikan_siswa' => 'pendidikan_siswa_lainnya',
+    'status_keluarga_siswa' => 'status_keluarga_siswa_lainnya',
+    'transportasi' => 'transportasi_lainnya',
+    'kelas_diterima' => 'kelas_diterima_lainnya',
+    'pembiaya_sekolah' => 'pembiaya_lainnya',
+    'pencapaian_mengaji' => 'pencapaian_lainnya',
+    'pendidikan_ayah' => 'pendidikan_ayah_lainnya',
+    'pekerjaan_ayah' => 'pekerjaan_ayah_lainnya',
+    'pendidikan_ibu' => 'pendidikan_ibu_lainnya',
+    'pekerjaan_ibu' => 'pekerjaan_ibu_lainnya',
+    'status_keluarga_wali' => 'status_keluarga_wali_lainnya',
+    'pendidikan_wali' => 'pendidikan_wali_lainnya',
+    'pekerjaan_wali' => 'pekerjaan_wali_lainnya',
+    'status_tempat_tinggal_wali' => 'status_tempat_tinggal_wali_lainnya',
+  ];
+  foreach ($conditionalFields as $choiceField => $detailField) {
+    $detailValue = $_POST[$detailField] ?? null;
+    if (($_POST[$choiceField] ?? '') === 'Lainnya' && (!is_scalar($detailValue) || trim((string) $detailValue) === '')) {
+      $missingFields[] = 'Keterangan lainnya';
+    }
+  }
+  if (($_POST['pencapaian_mengaji'] ?? '') === 'Al-Quran') {
+    $juzValue = $_POST['jumlah_juz'] ?? null;
+    $juzCount = is_scalar($juzValue)
+      ? filter_var((string) $juzValue, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 30]])
+      : false;
+    if ($juzCount === false) {
+      $missingFields[] = 'Jumlah juz Al-Quran (1–30)';
+    }
+  }
+  $schoolYearValue = $_POST['tahun_ijazah'] ?? null;
+  $schoolYear = is_scalar($schoolYearValue)
+    ? filter_var((string) $schoolYearValue, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1980, 'max_range' => 2100]])
+    : false;
+  if ($schoolYear === false) {
+    $missingFields[] = 'Tahun ijazah (1980–2100)';
+  }
+  $siblingCountValue = $_POST['jumlah_saudara'] ?? null;
+  $siblingCount = is_scalar($siblingCountValue)
+    ? filter_var((string) $siblingCountValue, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])
+    : false;
+  if ($siblingCount === false) {
+    $missingFields[] = 'Jumlah saudara (minimal 1)';
+  }
+  $admissionDate = $_POST['tanggal_diterima'] ?? null;
+  if (!is_string($admissionDate) || !preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $admissionDate, $dateParts)
+    || !checkdate((int) $dateParts[2], (int) $dateParts[3], (int) $dateParts[1])) {
+    $missingFields[] = 'Tanggal diterima yang valid';
+  }
+
+  $requiredFiles = [
+    'kk' => 'Fotokopi Kartu Keluarga',
+    'akta' => 'Fotokopi akta kelahiran',
+    'ijazah' => 'Fotokopi ijazah/surat keterangan lulus',
+    'print_nisn' => 'Cetak NISN',
+    'ktp_orang_tua' => 'Fotokopi KTP orang tua',
+    'pas_foto' => 'Pas foto santri 4x6',
+  ];
+  if (($_POST['kategori_santri'] ?? '') === 'Non Mukim') {
+    $requiredFiles['persyaratan_nonmukim'] = 'Persyaratan khusus non-mukim';
+  }
+  $missingFiles = [];
+  foreach ($requiredFiles as $field => $label) {
+    $file = $_FILES[$field] ?? null;
+    $temporaryPath = is_array($file) && is_string($file['tmp_name'] ?? null) ? $file['tmp_name'] : '';
+    if (!is_array($file) || (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
+      || (int) ($file['size'] ?? 0) < 1 || !is_uploaded_file($temporaryPath)) {
+      $missingFiles[] = $label;
+    }
+  }
+  if ($missingFields || $missingFiles) {
+    http_response_code(422);
+    $messages = [];
+    if ($missingFields) {
+      $messages[] = 'Lengkapi data wajib: ' . implode(', ', array_unique($missingFields)) . '.';
+    }
+    if ($missingFiles) {
+      $messages[] = 'Unggah semua berkas wajib: ' . implode(', ', $missingFiles) . '.';
+    }
+    exit(implode(' ', $messages));
+  }
+
   $registrationNumber = 'MTS-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(3)));
   $storageDirectory = __DIR__ . '/uploads/pendaftaran/' . $registrationNumber;
   if (!is_dir($storageDirectory) && !mkdir($storageDirectory, 0755, true)) {
@@ -357,20 +592,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   ];
   $data = [];
   foreach ($labels as $key => $label) {
-    $data[$label] = trim((string) ($_POST[$key] ?? ''));
+    $value = $_POST[$key] ?? '';
+    $data[$label] = is_scalar($value) ? trim((string) $value) : '';
   }
-  $data['Nomor MTS'] = trim((string) ($_POST['nomor_mts'] ?? ''));
+  $mtsNumber = $_POST['nomor_mts'] ?? '';
+  $data['Nomor MTS'] = is_scalar($mtsNumber) ? trim((string) $mtsNumber) : '';
   $files = [];
-  foreach (['kk' => 'Fotokopi Kartu Keluarga', 'akta' => 'Fotokopi akta kelahiran', 'ijazah' => 'Fotokopi ijazah/surat keterangan lulus', 'print_nisn' => 'Cetak NISN', 'ktp_orang_tua' => 'Fotokopi KTP orang tua', 'sktm' => 'SKTM', 'pas_foto' => 'Pas foto santri 4x6', 'persyaratan_nonmukim' => 'Persyaratan khusus non-mukim', 'bukti_pembayaran' => 'Bukti pembayaran'] as $key => $label) {
-    if (empty($_FILES[$key]['name']) || $_FILES[$key]['error'] !== UPLOAD_ERR_OK) {
+  foreach (['kk' => 'Fotokopi Kartu Keluarga', 'akta' => 'Fotokopi akta kelahiran', 'ijazah' => 'Fotokopi ijazah/surat keterangan lulus', 'print_nisn' => 'Cetak NISN', 'ktp_orang_tua' => 'Fotokopi KTP orang tua', 'sktm' => 'SKTM', 'pas_foto' => 'Pas foto santri 4x6', 'persyaratan_nonmukim' => 'Persyaratan khusus non-mukim'] as $key => $label) {
+    $upload = $_FILES[$key] ?? null;
+    if (!is_array($upload) || (($upload['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE)) {
       continue;
     }
-    $extension = strtolower(pathinfo($_FILES[$key]['name'], PATHINFO_EXTENSION));
-    $safeName = $key . ($extension ? '.' . preg_replace('/[^a-z0-9]/', '', $extension) : '');
-    if (move_uploaded_file($_FILES[$key]['tmp_name'], $storageDirectory . '/' . $safeName)) {
-      $files[$label] = $safeName;
+    if ((int) ($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+      http_response_code(422);
+      exit('Berkas ' . $label . ' gagal diunggah. Silakan coba kembali.');
     }
+    $originalName = is_string($upload['name'] ?? null) ? $upload['name'] : '';
+    $extension = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
+    $safeName = $key . ($extension ? '.' . preg_replace('/[^a-z0-9]/', '', $extension) : '');
+    $temporaryPath = is_string($upload['tmp_name'] ?? null) ? $upload['tmp_name'] : '';
+    if (!is_uploaded_file($temporaryPath) || !move_uploaded_file($temporaryPath, $storageDirectory . '/' . $safeName)) {
+      http_response_code(500);
+      exit('Berkas ' . $label . ' tidak dapat disimpan.');
+    }
+    $files[$label] = $safeName;
   }
+  $paymentFileName = 'bukti_pembayaran.' . pathinfo($paymentProofName, PATHINFO_EXTENSION);
+  if (!rename($paymentProofPath, $storageDirectory . '/' . $paymentFileName)) {
+    http_response_code(500);
+    exit('Bukti pembayaran tidak dapat dipindahkan ke berkas pendaftaran.');
+  }
+  $files['Bukti pembayaran'] = $paymentFileName;
+  unset($_SESSION['spmb_payment_proof']);
   $pdfName = $registrationNumber . '.pdf';
   $pdfPath = $storageDirectory . '/' . $pdfName;
   create_registration_pdf($pdfPath, $registrationNumber, $data, $files);
@@ -385,6 +638,19 @@ if (isset($_GET['success'])) {
   if (preg_match('/^MTS-[0-9]{8}-[A-F0-9]{6}$/', $successNumber) && is_file($successPath)) {
     $successRegistration = $successNumber;
   }
+}
+$registrationFiles = [];
+if ($successRegistration !== null) {
+  $registrationDirectory = __DIR__ . '/uploads/pendaftaran/' . $successRegistration;
+  foreach (scandir($registrationDirectory) ?: [] as $fileName) {
+    if ($fileName === '.' || $fileName === '..' || $fileName === $successRegistration . '.pdf') {
+      continue;
+    }
+    if (registration_upload_path($successRegistration, $fileName) !== null) {
+      $registrationFiles[] = $fileName;
+    }
+  }
+  sort($registrationFiles, SORT_NATURAL | SORT_FLAG_CASE);
 }
 
 $PAGE = [
@@ -409,6 +675,16 @@ if ($successRegistration !== null):
     <div class="form-panel">
       <p><strong>Nomor pendaftaran: <?= e($successRegistration) ?></strong></p>
       <p class="arahan-wa"><strong>Penting:</strong> setelah PDF selesai diunduh, kirim file PDF tersebut secara manual melalui WhatsApp ke panitia agar pendaftaran dapat segera diproses.</p>
+      <?php if ($registrationFiles): ?>
+        <div class="sub-block">
+          <h3>Berkas yang sudah diunggah</h3>
+          <ul>
+            <?php foreach ($registrationFiles as $fileName): ?>
+              <li><a href="pendaftaran.php?download=<?= rawurlencode($successRegistration) ?>&amp;file=<?= rawurlencode($fileName) ?>" target="_blank" rel="noopener"><?= e($fileName) ?> · Unduh</a></li>
+            <?php endforeach; ?>
+          </ul>
+        </div>
+      <?php endif; ?>
       <div class="step-actions">
         <a class="tbl tbl-garis" id="download-pdf" href="<?= e($downloadUrl) ?>" download>Download PDF lagi</a>
         <a class="tbl tbl-utama" href="<?= e(wa()) ?>" target="_blank" rel="noopener">Buka WhatsApp panitia</a>
@@ -430,12 +706,70 @@ if ($successRegistration !== null):
 endif;
 ?>
 
+<?php if (!$paymentProofReady): ?>
+<section class="blok blok-mint">
+  <div class="wadah">
+    <div class="kepala">
+      <span class="label">Tahap 1 · Pembayaran formulir</span>
+      <h2>Bayar formulir sebelum mengisi biodata</h2>
+      <p>Silakan lakukan pembayaran biaya formulir terlebih dahulu, lalu unggah bukti pembayaran untuk membuka formulir biodata.</p>
+    </div>
+
+    <div class="form-panel">
+      <h3>Biaya formulir: <?= e(rp($registrationFee)) ?></h3>
+      <p>Transfer sesuai nominal ke salah satu rekening resmi berikut. Jika membayar tunai di kantor, unggah foto kuitansi yang diberikan panitia.</p>
+      <div class="grid-2" style="margin-top:1rem">
+        <?php foreach ($SITE['rekening_options'] as $account): ?>
+          <div class="kartu">
+            <strong><?= e((string) ($account['bank'] ?? '')) ?></strong><br>
+            <span style="font-size:1.15rem;font-weight:800;color:var(--judul)"><?= e((string) ($account['nomor'] ?? '')) ?></span><br>
+            a.n. <?= e((string) ($account['nama'] ?? '')) ?>
+          </div>
+        <?php endforeach; ?>
+      </div>
+      <p class="catatan-biaya">Bukti akan diperiksa panitia. Pengunggahan bukti bukan konfirmasi bahwa pembayaran sudah tervalidasi.</p>
+
+      <?php if ($paymentError !== ''): ?>
+        <p class="catatan-biaya" role="alert" style="color:#b42318"><?= e($paymentError) ?></p>
+      <?php endif; ?>
+
+      <form class="ppdb-form" action="pendaftaran.php" method="post" enctype="multipart/form-data" style="margin-top:1.25rem">
+        <input type="hidden" name="submit_payment_proof" value="1">
+        <label class="upload-box upload-box-single">
+          <span>Unggah bukti pembayaran formulir (wajib)</span>
+          <div class="upload-preview" aria-live="polite"></div>
+          <input type="file" name="bukti_pembayaran_awal" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf" required>
+          <small>Format JPG, PNG, atau PDF · Maksimal 5 MB</small>
+        </label>
+        <div class="step-actions">
+          <button type="submit" class="tbl tbl-utama">Lanjut ke pengisian biodata</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</section>
+<script>
+  (function () {
+    var input = document.querySelector('input[name="bukti_pembayaran_awal"]');
+    var preview = document.querySelector('.upload-preview');
+    if (!input || !preview) return;
+    input.addEventListener('change', function () {
+      preview.textContent = input.files && input.files.length ? input.files[0].name : '';
+    });
+  })();
+</script>
+<?php include __DIR__ . '/includes/footer.php'; ?>
+<?php exit; ?>
+<?php endif; ?>
+
 <section class="blok blok-mint">
   <div class="wadah">
     <div class="kepala">
       <span class="label">Formulir Pendaftaran</span>
       <h2>Daftar calon santri baru</h2>
     </div>
+
+    <p class="catatan-biaya">Bukti pembayaran formulir sudah diunggah dan akan diverifikasi panitia. Silakan lanjutkan pengisian biodata.</p>
 
     <form class="ppdb-form" action="pendaftaran.php" method="post" enctype="multipart/form-data" novalidate>
       <div class="step-indicator" aria-label="Tahap pendaftaran">
@@ -452,11 +786,6 @@ endif;
         <div class="step-item" data-step="2">
           <span class="step-dot">3</span>
           <small>Data Pendukung</small>
-        </div>
-        <span class="step-line"></span>
-        <div class="step-item" data-step="3">
-          <span class="step-dot">4</span>
-          <small>Bukti Pembayaran</small>
         </div>
       </div>
 
@@ -590,7 +919,6 @@ endif;
 
           <div class="step-actions">
             <button type="button" class="tbl tbl-utama next-step" data-next="1">Lanjut</button>
-            <button type="button" class="tbl tbl-garis skip-step" data-next="1">Lewati</button>
           </div>
         </div>
       </div>
@@ -678,7 +1006,6 @@ endif;
           <div class="step-actions">
             <button type="button" class="tbl tbl-garis prev-step">Kembali</button>
             <button type="button" class="tbl tbl-utama next-step" data-next="2">Lanjut</button>
-            <button type="button" class="tbl tbl-garis skip-step" data-next="2">Lewati</button>
           </div>
         </div>
       </div>
@@ -744,68 +1071,9 @@ endif;
             </label>
           </div>
 
-          <div class="step-actions split">
-            <button type="button" class="tbl tbl-garis prev-step">Kembali</button>
-            <button type="button" class="tbl tbl-utama next-step" data-next="3">Lanjut</button>
-            <button type="button" class="tbl tbl-garis skip-step" data-next="3">Lewati</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="form-step" data-step="4">
-        <div class="form-panel">
-          <h3>Tata cara pembayaran online dan offline</h3>
-
-          <div class="gambar-pembayaran" aria-label="Pilihan pembayaran online, mobile banking, dan pembayaran offline">
-            <div class="kolom-gambar-pembayaran">
-              <img src="assets/img/Bayaronline.png" alt="Panduan pembayaran online">
-              <img src="assets/img/Metodebayaroffline.png" alt="Metode pembayaran offline">
-            </div>
-            <div class="kolom-gambar-pembayaran">
-              <img src="assets/img/Mobilebanking.png" alt="Panduan pembayaran melalui mobile banking">
-              <img src="assets/img/Tatacaraoffline.png" alt="Tata cara pembayaran offline">
-            </div>
-          </div>
-
-          <div class="rekening-box">
-            <h3>Rekening &amp; Bukti Pembayaran</h3>
-            <p><strong>Nomor rekening pendafataran:</strong></p>
-            <div class="rek-row">
-              <div class="field">
-                <label for="bank">Bank</label>
-                <input id="bank" type="text" name="bank" value="Bank Mandiri" readonly tabindex="-1" />
-              </div>
-
-              <div class="field">
-                <label for="norek">Nomor Rekening</label>
-                <input id="norek" type="text" name="norek" value="<?= e($SITE['rekening_nomor']) ?>" readonly tabindex="-1" />
-              </div>
-
-              <div class="field">
-                <label for="atas-nama">Atas Nama</label>
-                <input id="atas-nama" type="text" name="atas_nama" value="YAYASAN MTS" readonly tabindex="-1" />
-              </div>
-
-              <div class="field">
-                <label for="nomor-mts">Nomor MTS</label>
-                <input id="nomor-mts" type="text" name="nomor_mts" value="MTS-001" readonly tabindex="-1" />
-              </div>
-            </div>
-          </div>
-
-          <div class="upload-grid upload-grid-mt">
-            <label class="upload-box upload-box-single">
-              <span>Bukti Pembayaran</span>
-              <div class="upload-preview" aria-live="polite"></div>
-              <input type="file" name="bukti_pembayaran" accept=".pdf,image/*" required />
-              <small>Upload bukti transfer atau pembayaran</small>
-            </label>
-          </div>
-
-
-          <div class="step-actions split">
-            <button type="button" class="tbl tbl-garis prev-step">Kembali</button>
-            <button type="submit" class="tbl tbl-utama submit-confirm">Kirim Pendaftaran</button>
+            <div class="step-actions split">
+              <button type="button" class="tbl tbl-garis prev-step">Kembali</button>
+              <button type="submit" class="tbl tbl-utama submit-confirm">Kirim Pendaftaran</button>
           </div>
         </div>
       </div>
@@ -838,15 +1106,12 @@ endif;
   var stepItems = Array.prototype.slice.call(document.querySelectorAll('.step-item'));
   var stepLines = Array.prototype.slice.call(document.querySelectorAll('.step-line'));
   var nextButtons = Array.prototype.slice.call(form.querySelectorAll('.next-step'));
-  var skipButtons = Array.prototype.slice.call(form.querySelectorAll('.skip-step'));
   var prevButtons = Array.prototype.slice.call(form.querySelectorAll('.prev-step'));
   var submitButton = form.querySelector('.submit-confirm');
-  var paymentInput = form.querySelector('input[name="bukti_pembayaran"]');
   var confirmationDialog = document.getElementById('konfirmasi-pendaftaran');
   var confirmSubmitButton = document.getElementById('konfirmasi-kirim');
   var cancelSubmitButton = document.getElementById('batal-kirim');
   var currentStep = 0;
-  var skipValidation = false;
   var submissionConfirmed = false;
 
   function isOptionalField(field) {
@@ -951,14 +1216,6 @@ endif;
     }
   }
 
-  function syncSubmitState() {
-    if (!submitButton || !paymentInput) return;
-
-    var ready = skipValidation || !!(paymentInput.files && paymentInput.files.length > 0);
-    submitButton.disabled = !ready;
-    submitButton.title = skipValidation ? 'Kirim untuk cek hasil dan PDF' : (ready ? 'Kirim pendaftaran' : 'Upload bukti pembayaran terlebih dahulu');
-  }
-
   function saveDraft() {
     if (!window.localStorage) return;
 
@@ -1057,21 +1314,6 @@ endif;
     });
   });
 
-  skipButtons.forEach(function (button) {
-    button.addEventListener('click', function () {
-      var targetIndex = Number(button.dataset.next);
-      if (targetIndex >= 0 && targetIndex < steps.length) {
-        skipValidation = true;
-        currentStep = targetIndex;
-        updateStepView(true);
-        syncSubmitState();
-      }
-    });
-  });
-
-
-
-
   prevButtons.forEach(function (button) {
     button.addEventListener('click', function () {
       validateAndAdvance(currentStep - 1);
@@ -1084,20 +1326,19 @@ endif;
       return;
     }
 
-    if (!skipValidation && (!paymentInput || !paymentInput.files || !paymentInput.files.length)) {
-      event.preventDefault();
-      if (paymentInput && typeof paymentInput.reportValidity === 'function') {
-        paymentInput.reportValidity();
+    var incompleteStep = -1;
+    steps.some(function (step, index) {
+      if (!isStepComplete(step)) {
+        incompleteStep = index;
+        return true;
       }
-      return;
-    }
-
-    if (!skipValidation && !isStepComplete(steps[steps.length - 1])) {
+      return false;
+    });
+    if (incompleteStep !== -1) {
       event.preventDefault();
-      currentStep = steps.length - 1;
+      currentStep = incompleteStep;
       updateStepView(true);
-      var finalFields = getFields(steps[steps.length - 1]);
-      finalFields.forEach(function (field) {
+      getFields(steps[currentStep]).forEach(function (field) {
         if (field.type === 'file') {
           if (field.files && field.files.length > 0) return;
         } else if (field.checkValidity() && field.value.trim() !== '') {
@@ -1166,13 +1407,8 @@ endif;
     setupFilePreview(input);
   });
 
-  if (paymentInput) {
-    paymentInput.addEventListener('change', syncSubmitState);
-  }
-
   restoreDraft();
   syncConditionalFields();
-  syncSubmitState();
   updateStepView();
 })();
 </script>

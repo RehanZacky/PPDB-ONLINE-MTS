@@ -70,13 +70,6 @@
             "selesai": "2027-05-31",
             "potongan": 20000,
             "catatan": "Hanya dibuka bila kuota masih tersisa."
-        },
-        {
-            "nama": "Gelombang yyyy",
-            "mulai": "2026-12-16",
-            "selesai": "2026-12-16",
-            "potongan": 1000,
-            "catatan": "hanya"
         }
     ],
     "BIAYA": {
@@ -175,11 +168,6 @@
                     "Infak pengembangan",
                     1750000,
                     "komponen yang dipotong sesuai gelombang"
-                ],
-                [
-                    "malak",
-                    999999990,
-                    ""
                 ]
             ],
             "bulanan": [
@@ -197,11 +185,6 @@
                     "Kegiatan dan ekstrakurikuler",
                     50000,
                     ""
-                ],
-                [
-                    "jasa guru",
-                    999999991,
-                    "wajib"
                 ]
             ]
         }

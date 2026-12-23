@@ -52,6 +52,10 @@ Saat tombol **Simpan semua pengaturan** ditekan, data disimpan ke
 `data/settings.json`. Folder `data` harus dapat ditulis oleh Apache. File tersebut
 dilindungi `.htaccess` agar tidak bisa diakses langsung dari browser.
 
+Berkas pendaftaran disimpan di `uploads/pendaftaran/`. Akses langsung ke folder
+tersebut diblokir; berkas dapat diunduh melalui halaman pengelolaan SPMB atau
+halaman konfirmasi pendaftaran.
+
 Setiap daftar di halaman Pengaturan memiliki tombol **+ Tambah**. Gunakan tombol
 tersebut untuk menambahkan gelombang, komponen biaya, syarat berkas, syarat
 pendaftaran, rekening, nomor WhatsApp, atau rincian biaya baru secara manual
@@ -60,6 +64,7 @@ satu item pada setiap daftar harus dipertahankan.
 
 ## Yang berjalan otomatis
 
+- **Pendaftaran online** dimulai dari pembayaran biaya formulir. Pendaftar melihat nominal dan rekening, mengunggah bukti pembayaran, lalu dapat melanjutkan mengisi biodata dan berkas wajib tanpa melewati tahap.
 - **Status gelombang** (Dibuka / Segera / Ditutup) dihitung dari tanggal hari ini.
   Tiap tahun ajaran baru cukup ubah tanggalnya, badge dan urutannya menyesuaikan.
 - **Hitung mundur** di beranda mengarah ke tanggal tutup gelombang yang sedang berjalan.
